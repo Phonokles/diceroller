@@ -7,7 +7,7 @@ use ratatui::crossterm::event::{
 use ratatui::crossterm::execute;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::Stylize;
-use ratatui::widgets::{Block, Paragraph};
+use ratatui::widgets::{Block, Paragraph, Wrap};
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -27,6 +27,7 @@ fn tui() {
     let mut welcher_wuerfel: usize = 5;
     let mut dock_felder = [Rect::default(); 7];
     let mut anzahl_bereich = Rect::default();
+    let mut ergebnisse: Vec<i32> = Vec::new();
 
     loop {
         terminal
@@ -37,7 +38,23 @@ fn tui() {
                     Layout::horizontal([Constraint::Min(0), Constraint::Length(12)]).areas(oben);
 
                 anzahl_bereich = seite;
-                frame.render_widget(Block::bordered().title("ergebnisse"), mitte);
+                                let rahmen = Block::bordered().title("ergebnisse");
+                let innen = rahmen.inner(mitte);
+                frame.render_widget(rahmen, mitte);
+
+                let mut text = String::new();
+                let mut summe = 0;
+                for zahl in &ergebnisse {
+                    text.push_str(&zahl.to_string());
+                    text.push_str("   ");
+                    summe += zahl;
+                }
+                if ergebnisse.len() > 1 {
+                    text.push_str("\n\nsumme: ");
+                    text.push_str(&summe.to_string());
+                }
+                let anzeige = Paragraph::new(text).centered().wrap(Wrap { trim: true });
+                frame.render_widget(anzeige, innen);
 
                 let rahmen = Block::bordered().title("anzahl");
                 let innen = rahmen.inner(seite);
@@ -76,6 +93,13 @@ fn tui() {
             Event::Key(taste) => {
                 if taste.code == KeyCode::Char('q') {
                     break;
+                }
+                if taste.code == KeyCode::Char(' '){
+                    ergebnisse.clear();
+                    for _ in 0..gewaehlt {
+                        let wurf = rand:: random_range(1..=wuerfel[welcher_wuerfel]);
+                        ergebnisse.push(wurf)
+                    }
                 }
             }
             Event::Mouse(maus) => {
