@@ -2,10 +2,10 @@ use std::env;
 use std::io::stdout;
 
 use ratatui::crossterm::event::{
-    self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, MouseEventKind,
+    self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, MouseButton, MouseEventKind,
 };
 use ratatui::crossterm::execute;
-use ratatui::layout::{Constraint, Layout};
+use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::Stylize;
 use ratatui::widgets::{Block, Paragraph};
 
@@ -24,6 +24,9 @@ fn tui() {
     let wuerfel = [4, 6, 8, 10, 12, 20, 100];
     execute!(stdout(), EnableMouseCapture).unwrap();
     let mut gewaehlt: i32 = 1;
+    let mut welcher_wuerfel: usize = 5;
+    let mut dock_felder = [Rect::default(); 7];
+    let mut anzahl_bereich = Rect::default();
 
     loop {
         terminal
@@ -33,6 +36,7 @@ fn tui() {
                 let [mitte, seite] =
                     Layout::horizontal([Constraint::Min(0), Constraint::Length(12)]).areas(oben);
 
+                anzahl_bereich = seite;
                 frame.render_widget(Block::bordered().title("ergebnisse"), mitte);
 
                 let rahmen = Block::bordered().title("anzahl");
@@ -58,9 +62,13 @@ fn tui() {
 
                 let felder: [_; 7] = Layout::horizontal([Constraint::Fill(1); 7]).areas(innen);
                 for i in 0..7 {
-                    let zahl = Paragraph::new(wuerfel[i].to_string()).centered();
+                    let mut zahl = Paragraph::new(wuerfel[i].to_string()).centered();
+                    if i == welcher_wuerfel {
+                        zahl = zahl.bold();
+                    }
                     frame.render_widget(zahl, felder[i]);
                 }
+                dock_felder = felder;
             })
             .unwrap();
 
@@ -71,11 +79,20 @@ fn tui() {
                 }
             }
             Event::Mouse(maus) => {
-                if maus.kind == MouseEventKind::ScrollDown {
+                let wo = Position::new(maus.column, maus.row);
+                if maus.kind == MouseEventKind::ScrollDown && anzahl_bereich.contains(wo){
                     gewaehlt += 1;
                 }
-                if maus.kind == MouseEventKind::ScrollUp && gewaehlt > 1 {
+                if maus.kind == MouseEventKind::ScrollUp && gewaehlt > 1 && anzahl_bereich.contains(wo) {
                     gewaehlt -= 1;
+                }
+                if maus.kind == MouseEventKind::Down(MouseButton::Left){
+                    let wo = Position::new(maus.column, maus.row);
+                    for i in 0..7 {
+                        if dock_felder[i].contains(wo){
+                            welcher_wuerfel = i;
+                        }
+                    }
                 }
             }
             _ => {}
