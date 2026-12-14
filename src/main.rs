@@ -5,9 +5,44 @@ use ratatui::crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, MouseButton, MouseEventKind,
 };
 use ratatui::crossterm::execute;
-use ratatui::layout::{Constraint, Layout, Position, Rect};
+use ratatui::layout::{Constraint, Flex, Layout, Position, Rect};
 use ratatui::style::Stylize;
-use ratatui::widgets::{Block, Paragraph, Wrap};
+use ratatui::widgets::{Block, Paragraph};
+
+const ZIFFERN: [[&str; 5]; 10] = [
+    ["###", "# #", "# #", "# #", "###"],
+    [" # ", "## ", " # ", " # ", "###"],
+    ["###", "  #", "###", "#  ", "###"],
+    ["###", "  #", "###", "  #", "###"],
+    ["# #", "# #", "###", "  #", "  #"],
+    ["###", "#  ", "###", "  #", "###"],
+    ["###", "#  ", "###", "# #", "###"],
+    ["###", "  #", "  #", "  #", "  #"],
+    ["###", "# #", "###", "# #", "###"],
+    ["###", "# #", "###", "  #", "###"],
+];
+
+fn gross(zahl: i32, s: usize) -> String {
+    let mut text = String::new();
+    let ziffern = zahl.to_string();
+    for zeile in 0..5 {
+        let mut reihe = String::new();
+        for ziffer in ziffern.chars() {
+            let nummer = ziffer.to_digit(10).unwrap() as usize;
+            for pixel in ZIFFERN[nummer][zeile].chars() {
+                let zeichen = if pixel == '#' { "█" } else { " " };
+                reihe.push_str(&zeichen.repeat(s * 2));
+            }
+            reihe.push_str(&" ".repeat(s * 2));
+        }
+        reihe.truncate(reihe.len() - s * 2);
+        for _ in 0..s {
+            text.push_str(&reihe);
+            text.push('\n');
+        }
+    }
+    text
+}
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -28,6 +63,8 @@ fn tui() {
     let mut dock_felder = [Rect::default(); 7];
     let mut anzahl_bereich = Rect::default();
     let mut ergebnisse: Vec<i32> = Vec::new();
+    let mut menue_offen = false;
+    
 
     loop {
         terminal
@@ -38,23 +75,71 @@ fn tui() {
                     Layout::horizontal([Constraint::Min(0), Constraint::Length(12)]).areas(oben);
 
                 anzahl_bereich = seite;
-                                let rahmen = Block::bordered().title("ergebnisse");
+
+                let mut summe = 0;
+                let mut stellen = 1;
+                for zahl in &ergebnisse {
+                    summe += zahl;
+                    let laenge = zahl.to_string().len();
+                    if laenge > stellen {
+                        stellen = laenge;
+                    }
+                }
+                let rahmen = Block::bordered().title(format!("ergebnisse  summe: {}", summe));
                 let innen = rahmen.inner(mitte);
                 frame.render_widget(rahmen, mitte);
 
-                let mut text = String::new();
-                let mut summe = 0;
-                for zahl in &ergebnisse {
-                    text.push_str(&zahl.to_string());
-                    text.push_str("   ");
-                    summe += zahl;
+                let anzahl = ergebnisse.len();
+                if anzahl > 0 {
+                    let form = (innen.width as f64 / innen.height as f64) / (stellen as f64 * 1.6);
+                    let mut spalten = ((anzahl as f64 * form).sqrt().ceil() as usize).clamp(1, anzahl);
+                    let mut reihen = anzahl.div_ceil(spalten);
+
+                    let mut zelle_breite = innen.width / spalten as u16;
+                    let mut zelle_hoehe = innen.height / reihen as u16;
+
+                    let s_breite = (zelle_breite as f64 * 0.75 / (stellen * 8 - 2) as f64) as usize;
+                    let s_hoehe = (zelle_hoehe as f64 * 0.75 / 5.0) as usize;
+                    let mut s = s_breite.min(s_hoehe);
+
+                    if s == 0 {
+                        s = 1;
+                        zelle_breite = stellen as u16 * 8;
+                        zelle_hoehe = 6;
+                        spalten = ((innen.width / zelle_breite) as usize).clamp(1, anzahl);
+                        reihen = anzahl.div_ceil(spalten).min((innen.height / zelle_hoehe) as usize);
+                    }
+                    let zahl_hoehe = 5 * s as u16;
+                    let zeilen = Layout::vertical(vec![Constraint::Length(zelle_hoehe); reihen])
+                        .flex(Flex::Center)
+                        .split(innen);
+
+                    for r in 0..reihen {
+                        let start = r * spalten;
+                        let ende = (start + spalten).min(anzahl);
+                        let zellen = Layout::horizontal(vec![
+                            Constraint::Length(zelle_breite);
+                            ende - start
+                        ])
+                        .flex(Flex::Center)
+                        .split(zeilen[r]);
+
+                        for k in start..ende {
+                            let zelle = zellen[k - start];
+                            let luecke = (zelle.height - zahl_hoehe.min(zelle.height)) / 2;
+                            let ziel = Rect::new(
+                                zelle.x,
+                                zelle.y + luecke,
+                                zelle.width,
+                                zahl_hoehe.min(zelle.height),
+                            );
+                            frame.render_widget(
+                                Paragraph::new(gross(ergebnisse[k], s)).centered(),
+                                ziel,
+                            );
+                        }
+                    }
                 }
-                if ergebnisse.len() > 1 {
-                    text.push_str("\n\nsumme: ");
-                    text.push_str(&summe.to_string());
-                }
-                let anzeige = Paragraph::new(text).centered().wrap(Wrap { trim: true });
-                frame.render_widget(anzeige, innen);
 
                 let rahmen = Block::bordered().title("anzahl");
                 let innen = rahmen.inner(seite);
@@ -94,26 +179,28 @@ fn tui() {
                 if taste.code == KeyCode::Char('q') {
                     break;
                 }
-                if taste.code == KeyCode::Char(' '){
+                if taste.code == KeyCode::Char(' ') {
                     ergebnisse.clear();
                     for _ in 0..gewaehlt {
-                        let wurf = rand:: random_range(1..=wuerfel[welcher_wuerfel]);
-                        ergebnisse.push(wurf)
+                        let wurf = rand::random_range(1..=wuerfel[welcher_wuerfel]);
+                        ergebnisse.push(wurf);
                     }
                 }
             }
             Event::Mouse(maus) => {
                 let wo = Position::new(maus.column, maus.row);
-                if maus.kind == MouseEventKind::ScrollDown && anzahl_bereich.contains(wo){
+                if maus.kind == MouseEventKind::ScrollDown && anzahl_bereich.contains(wo) {
                     gewaehlt += 1;
                 }
-                if maus.kind == MouseEventKind::ScrollUp && gewaehlt > 1 && anzahl_bereich.contains(wo) {
+                if maus.kind == MouseEventKind::ScrollUp
+                    && gewaehlt > 1
+                    && anzahl_bereich.contains(wo)
+                {
                     gewaehlt -= 1;
                 }
-                if maus.kind == MouseEventKind::Down(MouseButton::Left){
-                    let wo = Position::new(maus.column, maus.row);
+                if maus.kind == MouseEventKind::Down(MouseButton::Left) {
                     for i in 0..7 {
-                        if dock_felder[i].contains(wo){
+                        if dock_felder[i].contains(wo) {
                             welcher_wuerfel = i;
                         }
                     }
