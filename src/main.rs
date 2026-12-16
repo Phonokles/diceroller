@@ -6,8 +6,8 @@ use ratatui::crossterm::event::{
 };
 use ratatui::crossterm::execute;
 use ratatui::layout::{Constraint, Flex, Layout, Position, Rect};
-use ratatui::style::Stylize;
-use ratatui::widgets::{Block, Paragraph};
+use ratatui::style::{Color, Stylize};
+use ratatui::widgets::{Block, Clear, Paragraph};
 
 const ZIFFERN: [[&str; 5]; 10] = [
     ["###", "# #", "# #", "# #", "###"],
@@ -44,6 +44,11 @@ fn gross(zahl: i32, s: usize) -> String {
     text
 }
 
+struct Wurf {
+    wuerfel: i32,
+    zahl: i32,
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
 
@@ -59,12 +64,15 @@ fn tui() {
     let wuerfel = [4, 6, 8, 10, 12, 20, 100];
     execute!(stdout(), EnableMouseCapture).unwrap();
     let mut gewaehlt: i32 = 1;
-    let mut welcher_wuerfel: usize = 5;
     let mut dock_felder = [Rect::default(); 7];
     let mut anzahl_bereich = Rect::default();
-    let mut ergebnisse: Vec<i32> = Vec::new();
+    let mut ergebnisse: Vec<Wurf> = Vec::new();
     let mut menue_offen = false;
-    
+    let mut grosse_zahlen = true;
+    let mut knopf_bereich = Rect::default();
+    let mut ergebnis_bereich = Rect::default();
+    let mut scroll: usize = 0;
+    let mut max_scroll: usize = 0;
 
     loop {
         terminal
@@ -75,12 +83,14 @@ fn tui() {
                     Layout::horizontal([Constraint::Min(0), Constraint::Length(12)]).areas(oben);
 
                 anzahl_bereich = seite;
+                ergebnis_bereich = mitte;
+                max_scroll = 0;
 
                 let mut summe = 0;
                 let mut stellen = 1;
-                for zahl in &ergebnisse {
-                    summe += zahl;
-                    let laenge = zahl.to_string().len();
+                for wurf in &ergebnisse {
+                    summe += wurf.zahl;
+                    let laenge = wurf.zahl.to_string().len();
                     if laenge > stellen {
                         stellen = laenge;
                     }
@@ -90,9 +100,12 @@ fn tui() {
                 frame.render_widget(rahmen, mitte);
 
                 let anzahl = ergebnisse.len();
-                if anzahl > 0 {
+                if !grosse_zahlen {
+                    frame.render_widget(Paragraph::new("3d wuerfel kommen noch").centered(), innen);
+                } else if anzahl > 0 {
                     let form = (innen.width as f64 / innen.height as f64) / (stellen as f64 * 1.6);
-                    let mut spalten = ((anzahl as f64 * form).sqrt().ceil() as usize).clamp(1, anzahl);
+                    let mut spalten =
+                        ((anzahl as f64 * form).sqrt().ceil() as usize).clamp(1, anzahl);
                     let mut reihen = anzahl.div_ceil(spalten);
 
                     let mut zelle_breite = innen.width / spalten as u16;
@@ -101,13 +114,18 @@ fn tui() {
                     let s_breite = (zelle_breite as f64 * 0.75 / (stellen * 8 - 2) as f64) as usize;
                     let s_hoehe = (zelle_hoehe as f64 * 0.75 / 5.0) as usize;
                     let mut s = s_breite.min(s_hoehe);
+                    let mut erste_reihe = 0;
 
                     if s == 0 {
                         s = 1;
                         zelle_breite = stellen as u16 * 8;
                         zelle_hoehe = 6;
                         spalten = ((innen.width / zelle_breite) as usize).clamp(1, anzahl);
-                        reihen = anzahl.div_ceil(spalten).min((innen.height / zelle_hoehe) as usize);
+                        let alle_reihen = anzahl.div_ceil(spalten);
+                        let passen = ((innen.height / zelle_hoehe) as usize).max(1);
+                        reihen = alle_reihen.min(passen);
+                        max_scroll = alle_reihen - reihen;
+                        erste_reihe = scroll.min(max_scroll);
                     }
                     let zahl_hoehe = 5 * s as u16;
                     let zeilen = Layout::vertical(vec![Constraint::Length(zelle_hoehe); reihen])
@@ -115,7 +133,7 @@ fn tui() {
                         .split(innen);
 
                     for r in 0..reihen {
-                        let start = r * spalten;
+                        let start = (r + erste_reihe) * spalten;
                         let ende = (start + spalten).min(anzahl);
                         let zellen = Layout::horizontal(vec![
                             Constraint::Length(zelle_breite);
@@ -134,7 +152,7 @@ fn tui() {
                                 zahl_hoehe.min(zelle.height),
                             );
                             frame.render_widget(
-                                Paragraph::new(gross(ergebnisse[k], s)).centered(),
+                                Paragraph::new(gross(ergebnisse[k].zahl, s)).centered(),
                                 ziel,
                             );
                         }
@@ -164,13 +182,33 @@ fn tui() {
 
                 let felder: [_; 7] = Layout::horizontal([Constraint::Fill(1); 7]).areas(innen);
                 for i in 0..7 {
-                    let mut zahl = Paragraph::new(wuerfel[i].to_string()).centered();
-                    if i == welcher_wuerfel {
-                        zahl = zahl.bold();
-                    }
+                    let zahl = Paragraph::new(wuerfel[i].to_string()).centered();
                     frame.render_widget(zahl, felder[i]);
                 }
                 dock_felder = felder;
+
+                if menue_offen {
+                    frame.render_widget(Clear, frame.area());
+                    frame.render_widget(Block::new().bg(Color::Rgb(0, 0, 0)), frame.area());
+
+                    let [streifen] = Layout::vertical([Constraint::Length(3)])
+                        .flex(Flex::Center)
+                        .areas(frame.area());
+                    let [knopf] = Layout::horizontal([Constraint::Length(20)])
+                        .flex(Flex::Center)
+                        .areas(streifen);
+                    knopf_bereich = knopf;
+
+                    let text = if grosse_zahlen {
+                        "grosse zahlen"
+                    } else {
+                        "3d wuerfel"
+                    };
+                    let button = Paragraph::new(text)
+                        .centered()
+                        .block(Block::bordered().title("anzeige"));
+                    frame.render_widget(button, knopf);
+                }
             })
             .unwrap();
 
@@ -179,12 +217,16 @@ fn tui() {
                 if taste.code == KeyCode::Char('q') {
                     break;
                 }
-                if taste.code == KeyCode::Char(' ') {
-                    ergebnisse.clear();
-                    for _ in 0..gewaehlt {
-                        let wurf = rand::random_range(1..=wuerfel[welcher_wuerfel]);
-                        ergebnisse.push(wurf);
-                    }
+                if taste.code == KeyCode::Char('s') {
+                    menue_offen = !menue_offen;
+                }
+            }
+            Event::Mouse(maus) if menue_offen => {
+                let wo = Position::new(maus.column, maus.row);
+                if maus.kind == MouseEventKind::Down(MouseButton::Left)
+                    && knopf_bereich.contains(wo)
+                {
+                    grosse_zahlen = !grosse_zahlen;
                 }
             }
             Event::Mouse(maus) => {
@@ -198,10 +240,28 @@ fn tui() {
                 {
                     gewaehlt -= 1;
                 }
+                if maus.kind == MouseEventKind::ScrollDown
+                    && scroll < max_scroll
+                    && ergebnis_bereich.contains(wo)
+                {
+                    scroll += 1;
+                }
+                if maus.kind == MouseEventKind::ScrollUp
+                    && scroll > 0
+                    && ergebnis_bereich.contains(wo)
+                {
+                    scroll -= 1;
+                }
                 if maus.kind == MouseEventKind::Down(MouseButton::Left) {
                     for i in 0..7 {
                         if dock_felder[i].contains(wo) {
-                            welcher_wuerfel = i;
+                            for _ in 0..gewaehlt {
+                                let zahl = rand::random_range(1..=wuerfel[i]);
+                                ergebnisse.push(Wurf {
+                                    wuerfel: wuerfel[i],
+                                    zahl: zahl,
+                                });
+                            }
                         }
                     }
                 }
