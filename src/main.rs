@@ -8,6 +8,7 @@ use ratatui::crossterm::execute;
 use ratatui::layout::{Constraint, Flex, Layout, Position, Rect};
 use ratatui::style::{Color, Stylize};
 use ratatui::widgets::{Block, Clear, Paragraph};
+use std::fs;
 
 const ZIFFERN: [[&str; 5]; 10] = [
     ["###", "# #", "# #", "# #", "###"],
@@ -48,10 +49,50 @@ struct Wurf {
     wuerfel: i32,
     zahl: i32,
 }
+struct Modell {
+    punkte: Vec<[f64; 3]>,
+    dreiecke: Vec<[usize; 3]>,
+}
+
+fn laden(pfad: &str) -> Modell {
+    let text = fs::read_to_string(pfad).unwrap();
+    let mut punkte = Vec::new();
+    let mut dreiecke = Vec::new();
+
+    for zeile in text.lines() {
+        let teile: Vec<&str> = zeile.split_whitespace().collect();
+        if teile.is_empty() {
+            continue;
+        }
+        if teile[0] == "v" {
+            let x: f64 = teile[1].parse().unwrap();
+            let y: f64 = teile[2].parse().unwrap();
+            let z: f64 = teile[3].parse().unwrap();
+            punkte.push([x, y, z]);
+        }
+        if teile[0] == "f" {
+            let mut ecken = Vec::new();
+            for teil in &teile[1..] {
+                let nummer: usize = teil.split('/').next().unwrap().parse().unwrap();
+                ecken.push(nummer - 1);
+            }
+            for i in 1..ecken.len() - 1 {
+                dreiecke.push([ecken[0], ecken[i], ecken[i + 1]]);
+            }
+        }
+    }
+
+    Modell { punkte, dreiecke }
+}
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-
+    if args.len() == 3 && args[1] == "--modell" {
+    let modell = laden(&args[2]);
+    println!("punkte: {}", modell.punkte.len());
+    println!("dreiecke: {}", modell.dreiecke.len());
+    return;
+}
     if args.len() == 1 {
         tui();
     } else {
