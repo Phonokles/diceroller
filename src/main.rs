@@ -9,6 +9,9 @@ use ratatui::layout::{Constraint, Flex, Layout, Position, Rect};
 use ratatui::style::{Color, Stylize};
 use ratatui::widgets::{Block, Clear, Paragraph};
 use std::fs;
+use std::thread;
+use std::time::Duration;
+
 
 const ZIFFERN: [[&str; 5]; 10] = [
     ["###", "# #", "# #", "# #", "###"],
@@ -84,22 +87,70 @@ fn laden(pfad: &str) -> Modell {
 
     Modell { punkte, dreiecke }
 }
+fn drehen(p:[f64; 3], a: f64, b: f64) -> [f64;3]{
+    let x = p[0] * a.cos() + p[2] * a.sin();
+    let z = -p[0] * a.sin() + p[2] * a.cos();
+    let y = p[1] * b.cos() -z * b.sin();
+    let z = p[1] * b.sin() +z * b.cos();
+    [x, y, z]
+}
+fn punktwolke(modell: &Modell, breite: usize, hoehe: usize,a: f64, b: f64) -> String{
+    let mut min = [f64::MAX; 3];
+    let mut max = [f64::MIN; 3];
+    for p in &modell.punkte {
+        for a in 0..3 {
+            min[a] = min[a].min(p[a]);
+            max[a] = max[a].max(p[a]);
+        }
+    }
+    let mitte = [
+        (min[0] + max[0]) / 2.0,
+        (min[1] + max[1]) / 2.0,
+        (min[2] + max[2]) / 2.0,
+    ];
+    let groesste = (max[0] - min[0]).max(max[1] - min[1]).max(max[2] - min[2]);
+    let mass = (hoehe as f64 - 1.0) / groesste;
 
+    let mut bild = vec![vec![' '; breite]; hoehe];
+    for p in &modell.punkte {
+        let verschoben = [p[0] - mitte[0], p[1] - mitte[1], p[2] - mitte[2]];
+        let q = drehen(verschoben, a, b);
+        let x = q[0] * mass * 2.0 + breite as f64 / 2.0;
+        let y = -q[1] * mass + hoehe as f64 / 2.0;
+        if x >= 0.0 && y >= 0.0 && (x as usize) < breite && (y as usize) < hoehe {
+            bild[y as usize][x as usize] = '#';
+        }
+    }
+
+    let mut text = String::new();
+    for zeile in bild {
+        for zeichen in zeile {
+            text.push(zeichen);
+        }
+        text.push('\n');
+    }
+    text
+}
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() == 3 && args[1] == "--modell" {
     let modell = laden(&args[2]);
     println!("punkte: {}", modell.punkte.len());
     println!("dreiecke: {}", modell.dreiecke.len());
-    return;
-}
+    print!("\x1b[2J");
+    let mut winkel = 0.0;
+    loop{
+        print!("\x1b[H{}", punktwolke(&modell, 60, 25, winkel, winkel * 0.7));
+        winkel += 0.05;
+        thread::sleep(Duration::from_millis(30));
+    }
+    }
     if args.len() == 1 {
         tui();
     } else {
         cli(args);
     }
 }
-
 fn tui() {
     let mut terminal = ratatui::init();
     let wuerfel = [4, 6, 8, 10, 12, 20, 100];
